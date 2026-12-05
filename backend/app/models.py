@@ -97,6 +97,50 @@ class StudentProfileResponse(BaseModel):
 
 
 # ============================================================
+# Progress and Activity Models
+# ============================================================
+
+class DifficultyCounts(BaseModel):
+    Easy: int
+    Medium: int
+    Hard: int
+
+class ProgressStats(BaseModel):
+    total_solved: int
+    difficulty_counts: DifficultyCounts
+    current_streak: int
+    memory_retention_percent: int
+    study_time_hours: int
+    rank: str
+
+class AccuracyDataPoint(BaseModel):
+    date: str
+    accuracy: int
+
+class StudyHoursDataPoint(BaseModel):
+    day: str
+    hours: float
+
+class TopicMastery(BaseModel):
+    topic: str
+    percentage: int
+
+class FocusArea(BaseModel):
+    topic: str
+    reason: str
+
+class ProgressResponse(BaseModel):
+    user_id: str
+    stats: ProgressStats
+    # Maps "YYYY-MM-DD" to number of problems solved on that day
+    activity_graph: dict[str, int]
+    accuracy_trend: list[AccuracyDataPoint]
+    study_hours: list[StudyHoursDataPoint]
+    topic_mastery: list[TopicMastery]
+    focus_areas: list[FocusArea]
+
+
+# ============================================================
 # Weekly Schedule Models
 # ============================================================
 
@@ -244,6 +288,116 @@ class DailyOverrideDeleteResponse(BaseModel):
 
 
 # ============================================================
+# SM-2 Revision History Models
+# ============================================================
+
+class TopicReviewRequest(BaseModel):
+    """A student's self-reported recall quality for a DSA topic."""
+
+    topic: str = Field(min_length=2, max_length=60)
+    quality: int = Field(
+        ge=0,
+        le=5,
+        description=(
+            "SM-2 recall quality: 0=blackout, 1=wrong/familiar, "
+            "2=wrong/easy-after, 3=correct/hard, 4=correct/hesitant, "
+            "5=perfect recall."
+        ),
+    )
+    reviewed_on: Date
+
+    model_config = {
+        "json_schema_extra": {
+            "examples": [
+                {
+                    "topic": "Arrays",
+                    "quality": 4,
+                    "reviewed_on": "2026-05-22",
+                }
+            ]
+        }
+    }
+
+
+class TopicRevisionState(BaseModel):
+    """Current SM-2 state for one topic belonging to one student."""
+
+    topic: str
+    repetitions: int
+    interval_days: int
+    easiness_factor: float
+    last_quality: int
+    last_reviewed_on: Date
+    next_review_date: Date
+    total_reviews: int
+    is_due: bool | None = None
+    days_overdue: int | None = None
+
+
+class TopicReviewRecord(BaseModel):
+    """Immutable audit record of a single review event."""
+
+    topic: str
+    quality: int
+    reviewed_on: Date
+    interval_days_after_review: int
+    easiness_factor_after_review: float
+    next_review_date: Date
+
+
+class TopicReviewResponse(BaseModel):
+    user_id: str
+    state: TopicRevisionState
+    message: str
+
+
+class RevisionQueueResponse(BaseModel):
+    user_id: str
+    as_of_date: Date
+    due_topics: list[TopicRevisionState]
+    upcoming_topics: list[TopicRevisionState]
+    untracked_completed_topics: list[str]
+    message: str
+
+
+# ============================================================
+# Daily Plan Models
+# ============================================================
+
+PlanIntensity = Literal["Rest", "Light", "Balanced", "Deep"]
+
+TaskType = Literal["Revision", "Current Topic", "Mixed Practice", "Review", "Recovery"]
+
+
+class DailyPlanTask(BaseModel):
+    task_id: int
+    title: str
+    topic: str
+    duration_minutes: int
+    task_type: TaskType
+    reason: str
+    problem: "ProblemRecommendation | None" = None
+
+
+class DailyPlanResponse(BaseModel):
+    user_id: str
+    date: Date
+    day_name: str
+    schedule_for_today: "DaySchedule"
+    override_applied: bool
+    daily_override: "DailyOverride | None"
+    derived_workload: Workload
+    plan_intensity: PlanIntensity
+    available_minutes: int
+    revision_focus: str | None
+    current_topic: str
+    tasks: list[DailyPlanTask]
+    recommended_problems: list["ProblemRecommendation"]
+    plan_reason: str
+    revision_note: str
+
+
+# ============================================================
 # Recommendation Models
 # ============================================================
 
@@ -268,7 +422,7 @@ class RecommendationRequest(BaseModel):
 
 
 class ProblemRecommendation(BaseModel):
-    id: int
+    id: str
     title: str
     difficulty: str
     tags: list[str]

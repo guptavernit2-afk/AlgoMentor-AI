@@ -6,13 +6,20 @@ and is the single source of truth for API metadata.
 """
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.config import get_settings
 
 from app.routers import (
     daily_overrides,
+    daily_plans,
     general,
     profiles,
     recommendations,
+    revisions,
     schedules,
+    workspace,
+    progress,
 )
 
 
@@ -21,7 +28,16 @@ def create_app() -> FastAPI:
     application = FastAPI(
         title="AlgoMentor AI API",
         description="Backend API for the AlgoMentor AI DSA revision coach.",
-        version="0.4.0",
+        version="0.6.0",
+    )
+
+    settings = get_settings()
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=[settings.frontend_origin, settings.frontend_origin_alt],
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
     )
 
     application.include_router(general.router)
@@ -29,6 +45,10 @@ def create_app() -> FastAPI:
     application.include_router(schedules.router)
     application.include_router(daily_overrides.router)
     application.include_router(recommendations.router)
+    application.include_router(daily_plans.router)
+    application.include_router(revisions.router)
+    application.include_router(workspace.router)
+    application.include_router(progress.router)
 
     return application
 
