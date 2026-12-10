@@ -97,6 +97,50 @@ class StudentProfileResponse(BaseModel):
 
 
 # ============================================================
+# Progress and Activity Models
+# ============================================================
+
+class DifficultyCounts(BaseModel):
+    Easy: int
+    Medium: int
+    Hard: int
+
+class ProgressStats(BaseModel):
+    total_solved: int
+    difficulty_counts: DifficultyCounts
+    current_streak: int
+    memory_retention_percent: int
+    study_time_hours: int
+    rank: str
+
+class AccuracyDataPoint(BaseModel):
+    date: str
+    accuracy: int
+
+class StudyHoursDataPoint(BaseModel):
+    day: str
+    hours: float
+
+class TopicMastery(BaseModel):
+    topic: str
+    percentage: int
+
+class FocusArea(BaseModel):
+    topic: str
+    reason: str
+
+class ProgressResponse(BaseModel):
+    user_id: str
+    stats: ProgressStats
+    # Maps "YYYY-MM-DD" to number of problems solved on that day
+    activity_graph: dict[str, int]
+    accuracy_trend: list[AccuracyDataPoint]
+    study_hours: list[StudyHoursDataPoint]
+    topic_mastery: list[TopicMastery]
+    focus_areas: list[FocusArea]
+
+
+# ============================================================
 # Weekly Schedule Models
 # ============================================================
 
@@ -332,6 +376,7 @@ class DailyPlanTask(BaseModel):
     duration_minutes: int
     task_type: TaskType
     reason: str
+    problem: "ProblemRecommendation | None" = None
 
 
 class DailyPlanResponse(BaseModel):
@@ -377,7 +422,7 @@ class RecommendationRequest(BaseModel):
 
 
 class ProblemRecommendation(BaseModel):
-    id: int
+    id: str
     title: str
     difficulty: str
     tags: list[str]
