@@ -43,7 +43,8 @@ _VALID_WEAK_CONCEPTS: frozenset[str] = frozenset(
 
 _DEFAULT_WEAK_CONCEPT: WeakConcept = "Prefix Sum"
 
-REVISION_NOTE = (
+# Fallback note used when no SM-2 history exists yet.
+_FALLBACK_REVISION_NOTE = (
     "Revision focus is currently derived from completed topics. "
     "SM-2 revision history will be integrated in the next phase."
 )
@@ -197,6 +198,7 @@ def generate_tasks(
     available_minutes: int,
     revision_focus: str | None,
     current_topic: str,
+    recommended_problems: list["ProblemRecommendation"] = None,
 ) -> list[DailyPlanTask]:
     """
     Build a practical task list whose total duration never exceeds
@@ -207,6 +209,11 @@ def generate_tasks(
     """
     tasks: list[DailyPlanTask] = []
     rev = revision_focus or current_topic
+    
+    # Helper to pull a problem if we have one
+    prob_pool = list(recommended_problems or [])
+    def _pop_prob() -> "ProblemRecommendation | None":
+        return prob_pool.pop(0) if prob_pool else None
 
     if intensity == "Rest":
         tasks.append(
@@ -241,6 +248,7 @@ def generate_tasks(
                         f"Short revision of {rev} to keep recently studied "
                         "patterns fresh without heavy cognitive load."
                     ),
+                    problem=_pop_prob()
                 )
             )
             tasks.append(
@@ -254,20 +262,22 @@ def generate_tasks(
                         f"Light read-through of {current_topic} notes "
                         "to maintain familiarity on a busy day."
                     ),
+                    problem=_pop_prob()
                 )
             )
         else:
             tasks.append(
                 DailyPlanTask(
                     task_id=1,
-                    title=f"Review {current_topic} pattern notes",
+                    title=f"Practice {current_topic} problems",
                     topic=current_topic,
                     duration_minutes=available_minutes,
                     task_type="Current Topic",
                     reason=(
-                        f"Focused read-through of {current_topic} "
-                        "keeping the session light."
+                        "With limited time, focused practice on the current "
+                        "topic yields the best return."
                     ),
+                    problem=_pop_prob()
                 )
             )
         return tasks
@@ -282,14 +292,15 @@ def generate_tasks(
             tasks.append(
                 DailyPlanTask(
                     task_id=1,
-                    title=f"Solve one {rev} recall problem",
+                    title=f"Revision of {rev}",
                     topic=rev,
                     duration_minutes=rev_mins,
                     task_type="Revision",
                     reason=(
-                        f"Revisiting {rev} reinforces retention of a "
-                        "previously completed topic."
+                        f"Prioritising {rev} to combat the forgetting curve "
+                        "before moving to new material."
                     ),
+                    problem=_pop_prob()
                 )
             )
         else:
@@ -307,6 +318,7 @@ def generate_tasks(
                     f"Active problem-solving on {current_topic} builds "
                     "fluency with the current learning objective."
                 ),
+                problem=_pop_prob()
             )
         )
         tasks.append(
@@ -343,6 +355,7 @@ def generate_tasks(
                     f"Deep revision of {rev} on a free/high-time day "
                     "for stronger long-term retention."
                 ),
+                problem=_pop_prob()
             )
         )
     else:
@@ -360,6 +373,7 @@ def generate_tasks(
                 f"Extended {current_topic} practice takes advantage of "
                 "the larger time budget available today."
             ),
+            problem=_pop_prob()
         )
     )
     tasks.append(
@@ -373,6 +387,7 @@ def generate_tasks(
                 "Mixed problems from today's recommended set reinforce "
                 "pattern recognition across topics."
             ),
+            problem=_pop_prob()
         )
     )
     tasks.append(
@@ -397,8 +412,10 @@ def generate_tasks(
 
 def resolve_revision_focus(profile: StudentProfile) -> str | None:
     """
-    Return the first completed topic as the revision focus, or None
-    if the student has not yet completed any topics.
+    Fallback: return the first completed topic as the revision focus,
+    or None if the student has not yet completed any topics.
+
+    Only called when no SM-2 history exists yet.
     """
     if profile.completed_topics:
         return profile.completed_topics[0]
@@ -468,15 +485,33 @@ def build_daily_plan(
     Orchestrate all sub-calculations and return a fully populated
     DailyPlanResponse.  No I/O or HTTP concerns here.
     """
+    # Lazy import to avoid circular dependency at module load time.
+    from app.services.sm2_service import get_sm2_revision_focus  # noqa: PLC0415
+
     # Study budget
     available_minutes = compute_available_minutes(profile, day_schedule, override)
 
     # Derived attributes
-    workload   = derive_workload(profile, available_minutes, override)
-    intensity  = determine_intensity(profile, available_minutes, override)
+    workload  = derive_workload(profile, available_minutes, override)
+    intensity = determine_intensity(profile, available_minutes, override)
 
-    revision_focus = resolve_revision_focus(profile)
-    weak_concept   = resolve_weak_concept(profile)
+    # --- Revision focus: SM-2 if history exists, else fallback ---
+    sm2_focus, sm2_note = get_sm2_revision_focus(user_id, plan_date)
+
+    if sm2_focus is not None:
+        # SM-2 has a due topic
+        revision_focus = sm2_focus
+        revision_note  = sm2_note
+    elif sm2_note != _FALLBACK_REVISION_NOTE:
+        # SM-2 history exists but nothing is due → no forced focus
+        revision_focus = None
+        revision_note  = sm2_note
+    else:
+        # No SM-2 history at all → use profile-based fallback
+        revision_focus = resolve_revision_focus(profile)
+        revision_note  = _FALLBACK_REVISION_NOTE
+
+    weak_concept = resolve_weak_concept(profile)
 
     # Recommendations (shared scoring)
     situation = override.situation if override is not None else "Normal day"
@@ -493,6 +528,7 @@ def build_daily_plan(
         available_minutes=available_minutes,
         revision_focus=revision_focus,
         current_topic=profile.current_topic,
+        recommended_problems=recommended_problems,
     )
 
     # Human-readable reasoning
@@ -518,5 +554,5 @@ def build_daily_plan(
         tasks=tasks,
         recommended_problems=recommended_problems,
         plan_reason=plan_reason,
-        revision_note=REVISION_NOTE,
+        revision_note=revision_note,
     )
